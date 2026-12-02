@@ -58,7 +58,7 @@ test('product CRUD, order with server-side pricing, paid toggle', async () => {
   const updated = await call('PUT', `/products/${created.body.id}`, productForm('Bedana tuxumi', 1600, created.body.images));
   assert.equal(updated.body.price, 1600);
   assert.deepEqual(updated.body.images, created.body.images);
-  assert.deepEqual(Object.keys(created.body).sort(), ['description', 'id', 'images', 'name', 'onSale', 'pack', 'price', 'unit'], 'no internal fields leak');
+  assert.deepEqual(Object.keys(created.body).sort(), ['description', 'discountPrice', 'id', 'images', 'name', 'onSale', 'pack', 'price', 'unit'], 'no internal fields leak');
 
   const order = await call('POST', '/orders', {
     name: 'Ali',
@@ -126,7 +126,7 @@ test('products sold by the kilogram take 100 g steps; pieces stay whole', async 
 
 test('packs: own price, whole packs only, only for products sold by the piece', async () => {
   const quail = await call('POST', '/products', productForm("Bedana go'shti", 7_000, ['new'], '', 'piece', ['10', '65000']));
-  assert.deepEqual(quail.body.pack, { size: 10, price: 65_000, unit: 'pack' }, 'a pack is a pachka unless chosen otherwise');
+  assert.deepEqual(quail.body.pack, { size: 10, price: 65_000, unit: 'pack', discountPrice: null }, 'a pack is a pachka unless chosen otherwise');
   assert.equal((await call('POST', '/products', productForm('X', 1, ['new'], '', 'piece', ['10', '']))).status, 400, 'pack without a price');
   const kg = await call('POST', '/products', productForm('Y', 1, ['new'], '', 'kg', ['10', '5']));
   assert.equal(kg.body.pack, null, 'kg products have no pack');
@@ -188,10 +188,35 @@ test('the admin switches each way to buy on or off; a switched-off way keeps its
   assert.deepEqual([kg.body.pack, kg.body.onSale], [null, { unit: true, pack: false }], 'a kg product is always sold per kg');
 });
 
+test('a discounted price is what the customer pays, per unit and per pack', async () => {
+  const form = (discountPrice: string, packDiscountPrice: string) => {
+    const f = productForm('Tuxum', 2_000, ['new'], '', 'piece', ['10', '18000']);
+    f.set('discountPrice', discountPrice);
+    f.set('packDiscountPrice', packDiscountPrice);
+    return f;
+  };
+  const eggs = await call('POST', '/products', form('1500', '15000'));
+  assert.deepEqual([eggs.body.price, eggs.body.discountPrice, eggs.body.pack.price, eggs.body.pack.discountPrice], [2_000, 1_500, 18_000, 15_000]);
+
+  const order = await call('POST', '/orders', {
+    name: 'Ali',
+    phone: '+998901234567',
+    fulfillment: 'delivery_tashkent',
+    items: [{ productId: eggs.body.id, qty: 3 }, { productId: eggs.body.id, qty: 2, pack: true }],
+  });
+  assert.deepEqual(order.body.items.map((i: any) => i.price), [1_500, 15_000], 'items keep the price charged');
+  assert.equal(order.body.total, 3 * 1_500 + 2 * 15_000);
+
+  assert.equal((await call('POST', '/products', form('2000', ''))).status, 400, 'not below the price');
+  assert.equal((await call('POST', '/products', form('', '18000'))).status, 400, 'not below the pack price');
+  const none = await call('PUT', `/products/${eggs.body.id}`, form('', ''));
+  assert.deepEqual([none.body.discountPrice, none.body.pack.discountPrice], [null, null], 'emptied: no discount');
+});
+
 test('a pack can be called korobka: same rules, its own word in orders and messages', async () => {
   const eggs = await call('POST', '/products', productForm('Tuxum', 1_600, ['new'], '', 'piece', ['30', '45000', 'box']));
   assert.equal(eggs.status, 201);
-  assert.deepEqual(eggs.body.pack, { size: 30, price: 45_000, unit: 'box' });
+  assert.deepEqual(eggs.body.pack, { size: 30, price: 45_000, unit: 'box', discountPrice: null });
   const bad = await call('POST', '/products', productForm('X', 1, ['new'], '', 'piece', ['30', '', 'box']));
   assert.equal(bad.body.error, 'Korobka narxini kiriting');
 

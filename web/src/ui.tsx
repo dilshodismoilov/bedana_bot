@@ -3,8 +3,9 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
+import { pickupBranch, type Fulfillment } from '../../shared/delivery.ts';
 import type { Order, SaleUnit } from '../../shared/types.ts';
-import { MAX_QTY, perText, QTY_DECIMALS, UNIT_LABEL } from '../../shared/units.ts';
+import { isPackUnit, MAX_QTY, perText, QTY_DECIMALS, UNIT_LABEL } from '../../shared/units.ts';
 import { money } from './format.ts';
 import { haptic, inTelegram, repaintMainButton, tg } from './tg.ts';
 
@@ -104,9 +105,10 @@ function cleanQty(typed: string, unit: SaleUnit): string {
 }
 
 /**
- * Quantity field: the cart follows the number as it is typed, no button to press.
- * An emptied field removes the item when the field loses focus, so a cart row doesn't vanish
- * while a new number is being typed. While in the cart, an × at the start removes it in one tap.
+ * Quantity control. Not in the cart: one "Savatga" button that adds the first unit. In the cart: a stepper,
+ * [- 12 dona +], whose number is a field, so large amounts are typed (tapping it selects the number).
+ * The cart follows the number as it is typed. Minus at the smallest amount shows a bin and removes the item;
+ * an emptied field removes it when the field loses focus, so a cart row doesn't vanish mid-typing.
  */
 export function QtyInput({ qty, unit, onChange }: { qty: number; unit: SaleUnit; onChange: (qty: number) => void }) {
   const [value, setValue] = useState(qtyValue(qty));
@@ -118,67 +120,102 @@ export function QtyInput({ qty, unit, onChange }: { qty: number; unit: SaleUnit;
   }, [qty]);
 
   const number = (s: string) => Number(s.replace(',', '.'));
+  const step = QTY_DECIMALS[unit] ? 0.5 : 1; // half a kilo, one piece or pack
 
+  function set(next: number) {
+    const n = Math.min(MAX_QTY, Math.max(0, Math.round(next * 10) / 10));
+    setValue(qtyValue(n));
+    onChange(n);
+    haptic.tap();
+  }
+
+  if (!qty && !focused.current)
+    return (
+      <button type="button" class="qty-add" onClick={() => set(1)}>
+        <Icon name="plus" />
+        Savatga
+      </button>
+    );
+
+  const last = qty <= step; // one more minus removes it
   return (
     <form
-      class={`qty ${qty ? 'in-cart' : ''}`}
+      class="qty"
       onSubmit={(e) => {
         e.preventDefault();
         (e.currentTarget.querySelector('input') as HTMLInputElement).blur(); // Enter closes the keyboard
       }}
     >
-      {qty > 0 && (
-        <button
-          type="button"
-          class="qty-remove"
-          aria-label="Olib tashlash"
-          onClick={() => {
-            setValue('');
-            onChange(0);
-            haptic.tap();
+      <button type="button" class="qty-step" aria-label={last ? 'Olib tashlash' : 'Kamaytirish'} onClick={() => set(qty - step)}>
+        <Icon name={last ? 'trash' : 'minus'} />
+      </button>
+      <label class="qty-value">
+        <input
+          inputMode={QTY_DECIMALS[unit] ? 'decimal' : 'numeric'}
+          enterKeyHint="done"
+          placeholder="0"
+          aria-label="Miqdor"
+          value={value}
+          style={{ width: `${Math.max(1, value.length) + 0.5}ch` }} // as wide as its number, so "12 dona" sits centered
+          onFocus={(e) => {
+            focused.current = true;
+            e.currentTarget.select(); // typing replaces the number
           }}
-        >
-          <Icon name="close" />
-        </button>
-      )}
-      <input
-        inputMode={QTY_DECIMALS[unit] ? 'decimal' : 'numeric'}
-        enterKeyHint="done"
-        placeholder="0"
-        aria-label="Miqdor"
-        value={value}
-        onFocus={() => (focused.current = true)}
-        onBlur={() => {
-          focused.current = false;
-          if (!number(value)) {
-            setValue('');
-            onChange(0);
-          } else setValue(qtyValue(number(value))); // "1," becomes "1"
-        }}
-        onInput={(e) => {
-          const next = cleanQty(e.currentTarget.value, unit);
-          e.currentTarget.value = next; // keep the field in sync even when the state value doesn't change
-          setValue(next);
-          if (number(next) > 0) onChange(number(next));
-        }}
-      />
-      <span>{UNIT_LABEL[unit]}</span>
+          onBlur={() => {
+            focused.current = false;
+            if (!number(value)) {
+              setValue('');
+              onChange(0);
+            } else setValue(qtyValue(number(value))); // "1," becomes "1"
+          }}
+          onInput={(e) => {
+            const next = cleanQty(e.currentTarget.value, unit);
+            e.currentTarget.value = next; // keep the field in sync even when the state value doesn't change
+            setValue(next);
+            if (number(next) > 0) onChange(number(next));
+          }}
+        />
+        <span>{UNIT_LABEL[unit]}</span>
+      </label>
+      <button type="button" class="qty-step" aria-label="Ko'paytirish" onClick={() => set(qty + step)}>
+        <Icon name="plus" />
+      </button>
     </form>
   );
 }
 
 /**
  * Price of one unit, e.g. "1 600 so'm / dona", "85 000 so'm / kg", "70 000 so'm / 10 talik pachka".
- * The unit is dimmed so the number stays prominent.
+ * The unit is dimmed so the number stays prominent. Discounted, the price paid comes first in the sale color,
+ * then the regular price crossed out, as on the big marketplaces.
+ * `stacked` (product cards): the price on its own line and what it buys under it ("1 dona", "10 talik pachka"),
+ * so a long unit never wraps the price.
  */
-export function UnitPrice({ value, unit, packSize }: { value: number; unit: SaleUnit; packSize?: number }) {
+export function UnitPrice({ value, oldPrice, unit, packSize, stacked }: { value: number; oldPrice?: number | null; unit: SaleUnit; packSize?: number; stacked?: boolean }) {
+  const old = oldPrice ? <s class="old-price">{money(oldPrice).replace(" so'm", '')}</s> : null;
+  const price = <span class={oldPrice ? 'sale-price' : undefined}>{money(value)}</span>;
+  if (stacked)
+    return (
+      <span class="unit-price stacked">
+        <span class="price-line">
+          {price} {old}
+        </span>
+        <span class="unit">{isPackUnit(unit) ? perText(unit, packSize) : `1 ${UNIT_LABEL[unit]}`}</span>
+      </span>
+    );
   return (
     <span class="unit-price">
-      {money(value)}
-      <span class="unit"> / {perText(unit, packSize)}</span>
+      {price}
+      <span class="unit"> / {perText(unit, packSize)}</span> {old}
     </span>
   );
 }
+
+/** "−17%" over a product photo. */
+export const DiscountBadge = ({ percent }: { percent: number }) => (percent > 0 ? <span class="discount-badge">−{percent}%</span> : null);
+
+/** Pickup at a branch, delivery, or anything else (agreed by phone). */
+export const fulfillmentIcon = (f: Fulfillment): IconName => (pickupBranch(f) ? 'store' : f === 'other' ? 'help' : 'truck');
 
 /** Payment status always; completion only once done (not completed is the normal state, so it adds no badge). */
 export function StatusBadges({ order }: { order: Pick<Order, 'paidAt' | 'completedAt'> }) {
@@ -209,12 +246,22 @@ const paths = {
   image: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01',
   chevron: 'M9 6l6 6-6 6',
   plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   close: 'M7 7l10 10M17 7L7 17',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4',
+  store: 'M3 8l2-4h14l2 4zM21 8v1.5a3 3 0 0 1-6 0a3 3 0 0 1-6 0a3 3 0 0 1-6 0V8M5 12.5V20h14v-7.5M10 20v-4.5h4V20',
+  truck: 'M14 17V6H2v11h3M9 17h6M14 9h4l4 4.5V17h-3M17 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM7 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4z',
+  help: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01',
+  user: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM4 20a8 8 0 0 1 16 0',
+  phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
+  pin: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 7a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z',
 };
 
-export function Icon({ name }: { name: keyof typeof paths }) {
+type IconName = keyof typeof paths;
+
+export function Icon({ name }: { name: IconName }) {
   return (
     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d={paths[name]} />

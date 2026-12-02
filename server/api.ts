@@ -173,14 +173,23 @@ const fail = (message: string): never => {
   throw new store.UserError(message);
 };
 
-/** A pack: pieces in it and its price. Called pachka unless korobka is chosen. */
-function pack(size: unknown, price: unknown, packUnit: unknown): Pack {
+/** A pack: pieces in it, its price and optional discounted price. Called pachka unless korobka is chosen. */
+function pack(size: unknown, price: unknown, packUnit: unknown, discountPrice: unknown): Pack {
   const unit = isPackUnit(packUnit) ? packUnit : 'pack';
+  const full = int(price, 1, 1_000_000_000, `${capitalLabel(unit)} narxini kiriting`);
   return {
     size: int(size, 2, MAX_QTY, `${capitalLabel(unit)}dagi sonini kiriting`),
-    price: int(price, 1, 1_000_000_000, `${capitalLabel(unit)} narxini kiriting`),
+    price: full,
     unit,
+    discountPrice: discount(discountPrice, full),
   };
+}
+
+/** Optional discounted price: empty means none; otherwise it must be below the regular price. */
+function discount(value: unknown, price: number): number | null {
+  if (value === undefined || value === '') return null;
+  const d = int(value, 1, 1_000_000_000, 'Chegirmali narxni kiriting');
+  return d < price ? d : fail("Chegirmali narx asl narxdan kam bo'lsin");
 }
 
 /** The fields of a way to buy that is switched off: kept for later when valid, dropped otherwise, so they never block saving. */
@@ -211,11 +220,16 @@ function productFields(body: Record<string, unknown>) {
     pack: unit === 'piece' && flag(body.sellPack, !!(body.packSize || body.packPrice)),
   };
   if (!onSale.unit && !onSale.pack) fail('Qanday sotilishini tanlang');
-  const readPrice = () => int(body.price, 1, 1_000_000_000, 'Narxni kiriting');
-  const readPack = () => pack(body.packSize, body.packPrice, body.packUnit);
+  const readPrice = () => {
+    const price = int(body.price, 1, 1_000_000_000, 'Narxni kiriting');
+    return { price, discountPrice: discount(body.discountPrice, price) };
+  };
+  const readPack = () => pack(body.packSize, body.packPrice, body.packUnit, body.packDiscountPrice);
+  const perUnit = onSale.unit ? readPrice() : ifValid(readPrice);
   return {
     name: text(body.name, 100, 'Nomini kiriting'),
-    price: onSale.unit ? readPrice() : ifValid(readPrice),
+    price: perUnit?.price ?? null,
+    discountPrice: perUnit?.discountPrice ?? null,
     unit,
     pack: unit !== 'piece' ? null : onSale.pack ? readPack() : ifValid(readPack),
     onSale,

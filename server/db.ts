@@ -82,6 +82,9 @@ const migrations = [
   `ALTER TABLE products ADD COLUMN sell_unit INTEGER NOT NULL DEFAULT 1;
   ALTER TABLE products ADD COLUMN sell_pack INTEGER NOT NULL DEFAULT 1;
   UPDATE products SET sell_unit = 0 WHERE price = 0;`,
+  // Discounted prices, below the regular ones (per unit, per pack). NULL: no discount.
+  `ALTER TABLE products ADD COLUMN discount_price INTEGER;
+  ALTER TABLE products ADD COLUMN pack_discount_price INTEGER;`,
 ];
 
 const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };

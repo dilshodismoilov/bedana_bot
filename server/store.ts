@@ -10,8 +10,9 @@ const toProduct = (r: Row): Product => ({
   id: r.id,
   name: r.name,
   price: r.price || null, // stored as 0 when none is set (the column is NOT NULL)
+  discountPrice: r.discount_price ?? null,
   unit: r.unit,
-  pack: r.pack_size ? { size: r.pack_size, price: r.pack_price, unit: r.pack_unit } : null,
+  pack: r.pack_size ? { size: r.pack_size, price: r.pack_price, unit: r.pack_unit, discountPrice: r.pack_discount_price ?? null } : null,
   onSale: { unit: !!r.sell_unit && r.price > 0, pack: !!r.sell_pack && !!r.pack_size && r.unit === 'piece' },
   description: r.description,
   images: (JSON.parse(r.images) as string[]).map((f) => `/uploads/${f}`),
@@ -66,7 +67,7 @@ type ProductInput = Omit<Product, 'id' | 'images'> & { imageFiles: string[] };
 export function createProduct(p: ProductInput): Product {
   const { lastInsertRowid } = db
     .prepare(
-      'INSERT INTO products (name, price, unit, pack_size, pack_price, pack_unit, sell_unit, sell_pack, description, images, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO products (name, price, discount_price, unit, pack_size, pack_price, pack_discount_price, pack_unit, sell_unit, sell_pack, description, images, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
     .run(...productValues(p), new Date().toISOString());
   return getProduct(Number(lastInsertRowid))!;
@@ -74,7 +75,7 @@ export function createProduct(p: ProductInput): Product {
 
 export function updateProduct(id: number, p: ProductInput): Product {
   db.prepare(
-    'UPDATE products SET name = ?, price = ?, unit = ?, pack_size = ?, pack_price = ?, pack_unit = ?, sell_unit = ?, sell_pack = ?, description = ?, images = ? WHERE id = ?',
+    'UPDATE products SET name = ?, price = ?, discount_price = ?, unit = ?, pack_size = ?, pack_price = ?, pack_discount_price = ?, pack_unit = ?, sell_unit = ?, sell_pack = ?, description = ?, images = ? WHERE id = ?',
   ).run(...productValues(p), id);
   return getProduct(id)!;
 }
@@ -84,9 +85,11 @@ const productValues = (p: ProductInput) =>
   [
     p.name,
     p.price ?? 0,
+    p.discountPrice,
     p.unit,
     p.pack?.size ?? null,
     p.pack?.price ?? null,
+    p.pack?.discountPrice ?? null,
     p.pack?.unit ?? 'pack',
     p.onSale.unit ? 1 : 0,
     p.onSale.pack ? 1 : 0,
@@ -111,7 +114,9 @@ export function createOrder(userId: number, input: NewOrder): Order {
       // Checked against the product's current unit, so 1.5 is rejected for a product sold by the piece.
       const n = normalizeQty(qty, unit);
       if (n === null) throw new UserError(`"${p.name}" miqdori noto'g'ri`);
-      return { productId, name: p.name, price: pack ? p.pack!.price : p.price!, unit, qty: n };
+      // The order item keeps the price actually charged: the discounted one when there is one.
+      const price = pack ? (p.pack!.discountPrice ?? p.pack!.price) : (p.discountPrice ?? p.price!);
+      return { productId, name: p.name, price, unit, qty: n };
     });
     const total = items.reduce((sum, i) => sum + lineTotal(i.price, i.qty), 0);
     const location = pickupBranch(input.fulfillment) ? null : getUserLocation(userId);

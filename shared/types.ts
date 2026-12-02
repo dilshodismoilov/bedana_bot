@@ -10,12 +10,15 @@ export type PackUnit = 'pack' | 'box';
 /** How an order line is sold: in the product's unit, or in packs (only products sold by the piece have packs). */
 export type SaleUnit = Unit | PackUnit;
 
-export type Pack = { size: number; price: number; unit: PackUnit }; // pieces per pack, price of one pack, its name
+/** Pieces per pack, price of one pack, its name, and its discounted price (see Product.discountPrice). */
+export type Pack = { size: number; price: number; unit: PackUnit; discountPrice: number | null };
 
 export type Product = {
   id: number;
   name: string;
   price: number | null; // per unit; null when none is set
+  /** Per unit, below `price`, when discounted: customers pay it and see `price` crossed out. Null: no discount. */
+  discountPrice: number | null;
   unit: Unit;
   pack: Pack | null; // a pack of pieces sold at its own price; null when the product has none
   /** Which of the two ways customers can buy (at least one). A way switched off keeps its price for later. */

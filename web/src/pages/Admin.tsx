@@ -63,7 +63,7 @@ export function AdminProducts() {
                   <div class="muted">
                     {saleOptions(p).map((o) => (
                       <div key={o.key}>
-                        <UnitPrice value={o.price} unit={o.unit} packSize={p.pack?.size} />
+                        <UnitPrice value={o.price} oldPrice={o.oldPrice} unit={o.unit} packSize={p.pack?.size} />
                       </div>
                     ))}
                   </div>

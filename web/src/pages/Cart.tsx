@@ -1,16 +1,22 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
-import { FULFILLMENTS, isOffered, OFFERED_FULFILLMENTS, pickupBranch } from '../../../shared/delivery.ts';
+import { FULFILLMENTS, isOffered, OFFERED_FULFILLMENTS, pickupBranch, type Fulfillment } from '../../../shared/delivery.ts';
 import type { Contact, LatLng, Me, Order, Product } from '../../../shared/types.ts';
 import { api, prime, useApi } from '../api.ts';
-import { cartLines, clearCart, draft, linesTotal, setQty } from '../cart.ts';
+import { cartLines, clearCart, draft, linesTotal, regularTotal, setQty } from '../cart.ts';
 import { lineTotal } from '../../../shared/units.ts';
 import { money } from '../format.ts';
 import { LocationPreview } from '../map.tsx';
-import { alert, allowBotMessages, haptic, inTelegram, tg } from '../tg.ts';
+import { alert, allowBotMessages, confirm, haptic, inTelegram, tg } from '../tg.ts';
+import { BackButton, Icon, MainButton, QtyInput, Status, UnitPrice } from '../ui.tsx';
 
 type Field = keyof Contact | 'location';
-import { BackButton, MainButton, QtyInput, Status, UnitPrice } from '../ui.tsx';
+
+/** The first choice at checkout; the place (a branch, a delivery area) comes second. */
+type Mode = 'pickup' | 'delivery';
+const MODES: Mode[] = ['pickup', 'delivery'];
+const MODE_TEXT: Record<Mode, string> = { pickup: 'Olib ketish', delivery: 'Yetkazib berish' };
+const modeOf = (f: Fulfillment): Mode => (pickupBranch(f) ? 'pickup' : 'delivery');
 
 /** Checkout fields that are missing or wrong, in screen order. `location`: the one sent in the bot chat. */
 function invalidFields(c: Contact, location: LatLng | null | undefined): Field[] {
@@ -22,6 +28,21 @@ function invalidFields(c: Contact, location: LatLng | null | undefined): Field[]
   return bad;
 }
 
+/** "+998 90 123 45 67" while typing an Uzbek number; any other number is kept as typed. */
+function formatPhone(typed: string): string {
+  const digits = typed.replace(/\D/g, '');
+  if (!digits.startsWith('998')) return typed;
+  const groups = [3, 2, 3, 2, 2];
+  let rest = digits.slice(0, 12);
+  const parts: string[] = [];
+  for (const n of groups) {
+    if (!rest) break;
+    parts.push(rest.slice(0, n));
+    rest = rest.slice(n);
+  }
+  return `+${parts.join(' ')}`;
+}
+
 export function Cart() {
   const [, navigate] = useLocation();
   const products = useApi<Product[]>('/products');
@@ -29,9 +50,11 @@ export function Cart() {
   const [invalid, setInvalid] = useState<Partial<Record<Field, boolean>>>({});
   const [sending, setSending] = useState(false);
   const [requesting, setRequesting] = useState(false);
+  const [pendingMode, setPendingMode] = useState<Mode | null>(null); // picked, its place not yet
 
   const lines = cartLines(products.data ?? []);
   const total = linesTotal(lines);
+  const saved = regularTotal(lines) - total;
   const form = draft.value;
 
   // Prefill from the last order, or from the Telegram profile on the first order.
@@ -61,7 +84,20 @@ export function Cart() {
     draft.value = { ...draft.value, [key]: value };
     setInvalid((s) => ({ ...s, [key]: false }));
   };
-  const set = (key: 'name' | 'phone') => (e: Event) => update(key, (e.currentTarget as HTMLInputElement).value);
+
+  /** Pickup or delivery. With a single place to choose from (one branch), that place is chosen right away. */
+  function pickMode(mode: Mode) {
+    haptic.tap();
+    const current = isOffered(form.fulfillment) ? form.fulfillment : null;
+    if (current && modeOf(current) === mode) return;
+    const places = OFFERED_FULFILLMENTS.filter((f) => modeOf(f) === mode);
+    setPendingMode(mode);
+    update('fulfillment', places.length === 1 ? places[0] : null);
+  }
+
+  async function clear() {
+    if (await confirm('Savat tozalansinmi?')) clearCart();
+  }
 
   /** The bot asks for the location in the chat, and the app takes the user there. Its reply has a button back here. */
   async function sendLocation() {
@@ -115,79 +151,138 @@ export function Cart() {
   const chosen = isOffered(form.fulfillment) ? form.fulfillment : null;
   const branch = chosen && pickupBranch(chosen);
   const location = me.data?.location;
+  const mode = chosen ? modeOf(chosen) : pendingMode;
+  const places = OFFERED_FULFILLMENTS.filter((f) => modeOf(f) === mode);
 
   return (
     <div class="page">
       <BackButton to="/" />
 
+      <header class="page-head">
+        <h1>Savat</h1>
+        <span class="muted">{lines.length} ta mahsulot</span>
+        <button class="text-link" onClick={clear}>
+          Tozalash
+        </button>
+      </header>
+
       <section class="card list">
         {lines.map((l) => (
-          <div class="row" key={l.key}>
+          <div class="row cart-line" key={l.key}>
             <img class="thumb" src={l.product.images[0]} alt="" />
             <div class="row-main">
-              <div>{l.product.name}</div>
-              <div class="muted">
-                <UnitPrice value={l.price} unit={l.unit} packSize={l.product.pack?.size} />
+              <div class="cart-line-head">
+                <div class="cart-line-name">{l.product.name}</div>
+                <button class="cart-line-remove" aria-label="Olib tashlash" onClick={() => (setQty(l.key, 0), haptic.tap())}>
+                  <Icon name="trash" />
+                </button>
               </div>
-            </div>
-            <div class="row-end">
-              <QtyInput qty={l.qty} unit={l.unit} onChange={(n) => setQty(l.key, n)} />
-              <div>{money(lineTotal(l.price, l.qty))}</div>
+              <div class="muted">
+                <UnitPrice value={l.price} oldPrice={l.oldPrice} unit={l.unit} packSize={l.product.pack?.size} />
+              </div>
+              <div class="cart-line-foot">
+                <QtyInput qty={l.qty} unit={l.unit} onChange={(n) => setQty(l.key, n)} />
+                <b>{money(lineTotal(l.price, l.qty))}</b>
+              </div>
             </div>
           </div>
         ))}
       </section>
 
+      <h2 class="section-title">Qabul qiluvchi</h2>
       <section class="card fields">
-        <input name="name" class={invalid.name ? 'invalid' : ''} placeholder="Ism" autocomplete="name" value={form.name} onInput={set('name')} />
-        <input
-          name="phone"
-          class={invalid.phone ? 'invalid' : ''}
-          placeholder="Telefon"
-          type="tel"
-          autocomplete="tel"
-          value={form.phone}
-          onInput={set('phone')}
-          onFocus={() => !form.phone && (draft.value = { ...form, phone: '+998 ' })}
-        />
+        <label class={`suffix-field icon-field ${invalid.name ? 'invalid' : ''}`}>
+          <Icon name="user" />
+          <input name="name" placeholder="Ism" autocomplete="name" value={form.name} onInput={(e) => update('name', e.currentTarget.value)} />
+        </label>
+        <label class={`suffix-field icon-field ${invalid.phone ? 'invalid' : ''}`}>
+          <Icon name="phone" />
+          <input
+            name="phone"
+            placeholder="Telefon"
+            type="tel"
+            autocomplete="tel"
+            value={form.phone}
+            onInput={(e) => update('phone', formatPhone(e.currentTarget.value))}
+            onFocus={() => !draft.value.phone && update('phone', '+998 ')}
+          />
+        </label>
       </section>
 
-      <section class={`card list choices ${invalid.fulfillment ? 'invalid' : ''}`} id="fulfillment" role="radiogroup">
-        {OFFERED_FULFILLMENTS.map((f) => (
-          <label class="row choice" key={f}>
-            <span class="choice-icon">{FULFILLMENTS[f].icon}</span>
-            <div class="row-main">
-              <div>{FULFILLMENTS[f].title}</div>
-              {FULFILLMENTS[f].note && <div class="muted">{FULFILLMENTS[f].note}</div>}
-            </div>
-            <input
-              type="radio"
-              class="radio"
-              name="fulfillment"
-              checked={form.fulfillment === f}
-              onChange={() => {
-                update('fulfillment', f);
-                haptic.tap();
-              }}
-            />
-          </label>
-        ))}
-      </section>
+      <h2 class="section-title">Olish usuli</h2>
+      <div class="fulfillment" id="fulfillment">
+        <div class={`modes ${invalid.fulfillment && !mode ? 'invalid' : ''}`} role="radiogroup">
+          {MODES.map((m) => (
+            <button type="button" role="radio" aria-checked={mode === m} class={`mode ${mode === m ? 'selected' : ''}`} key={m} onClick={() => pickMode(m)}>
+              <Icon name={m === 'pickup' ? 'store' : 'truck'} />
+              {MODE_TEXT[m]}
+            </button>
+          ))}
+        </div>
 
-      {branch && <LocationPreview value={branch.location} />}
+        {places.length > 1 && (
+          <section class={`card list choices ${invalid.fulfillment ? 'invalid' : ''}`} role="radiogroup">
+            {places.map((f) => (
+              <label class="row choice" key={f}>
+                <input
+                  type="radio"
+                  class="radio"
+                  name="fulfillment"
+                  checked={chosen === f}
+                  onChange={() => {
+                    update('fulfillment', f);
+                    haptic.tap();
+                  }}
+                />
+                <div class="row-main">
+                  <div>{FULFILLMENTS[f].area}</div>
+                  {FULFILLMENTS[f].note && <div class="muted">{FULFILLMENTS[f].note}</div>}
+                </div>
+              </label>
+            ))}
+          </section>
+        )}
+      </div>
+
+      {branch && (
+        <section class="card place">
+          <LocationPreview value={branch.location} />
+          <div class="row">
+            <Icon name="pin" />
+            <div class="row-main">{branch.name} filiali</div>
+          </div>
+        </section>
+      )}
 
       {chosen && !branch && (
-        <>
-          <section class={`card list location-request ${invalid.location ? 'invalid' : ''}`} id="location">
-            <button class="row link" onClick={sendLocation} disabled={requesting}>
-              <span class="choice-icon">📍</span>
-              <div class="row-main">{location ? "Joylashuvni o'zgartirish" : 'Joylashuvni yuborish'}</div>
-              {requesting && <span class="spinner" />}
-            </button>
-          </section>
+        <section class={`card place ${invalid.location ? 'invalid' : ''}`} id="location">
           {location && <LocationPreview value={location} />}
-        </>
+          <button class="row link" onClick={sendLocation} disabled={requesting}>
+            <Icon name="pin" />
+            <div class="row-main">{location ? "Joylashuvni o'zgartirish" : 'Joylashuvni yuborish'}</div>
+            {requesting ? <span class="spinner" /> : <Icon name="chevron" />}
+          </button>
+        </section>
       )}
+
+      <section class="card summary">
+        {saved > 0 && (
+          <>
+            <div class="summary-row">
+              <span>Mahsulotlar</span>
+              <span>{money(total + saved)}</span>
+            </div>
+            <div class="summary-row">
+              <span>Chegirma</span>
+              <span class="sale-price">−{money(saved)}</span>
+            </div>
+          </>
+        )}
+        <div class="summary-row summary-total">
+          <span>Jami</span>
+          <span>{money(total)}</span>
+        </div>
+      </section>
 
       <MainButton text={`Buyurtma berish · ${money(total)}`} onClick={submit} loading={sending} />
     </div>

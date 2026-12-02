@@ -15,6 +15,7 @@ export type Fulfillment = 'pickup_fergana' | 'pickup_tashkent' | 'delivery_valle
 type Option = {
   icon: string;
   title: string;
+  area: string; // the place alone, for the app, where pickup and delivery are chosen first
   note?: string; // shown after the title, dimmed in the app and in brackets in messages
   branch?: BranchId; // pickup; every other option is delivered to the location the customer sends in the bot chat
   hidden?: true; // not offered for new orders yet; past orders with it still show it
@@ -22,11 +23,11 @@ type Option = {
 
 /** In the order the customer sees them. Stored in orders.fulfillment by id, so never rename an id. */
 export const FULFILLMENTS: Record<Fulfillment, Option> = {
-  pickup_fergana: { icon: '🏠', title: "O'zim olib ketaman — Farg'ona", branch: 'fergana' },
-  pickup_tashkent: { icon: '🏠', title: "O'zim olib ketaman — Toshkent", branch: 'tashkent', hidden: true },
-  delivery_valley: { icon: '🚚', title: "Yetkazib berish — Farg'ona vodiysi", note: "Farg'ona/Andijon/Namangan" },
-  delivery_tashkent: { icon: '🚚', title: 'Yetkazib berish — Toshkent shahri/viloyati' },
-  other: { icon: '❓', title: 'Boshqa hudud / kelishamiz' },
+  pickup_fergana: { icon: '🏠', title: "O'zim olib ketaman — Farg'ona", area: "Farg'ona", branch: 'fergana' },
+  pickup_tashkent: { icon: '🏠', title: "O'zim olib ketaman — Toshkent", area: 'Toshkent', branch: 'tashkent', hidden: true },
+  delivery_valley: { icon: '🚚', title: "Yetkazib berish — Farg'ona vodiysi", area: "Farg'ona vodiysi", note: "Farg'ona/Andijon/Namangan" },
+  delivery_tashkent: { icon: '🚚', title: 'Yetkazib berish — Toshkent shahri/viloyati', area: 'Toshkent shahri/viloyati' },
+  other: { icon: '❓', title: 'Boshqa hudud / kelishamiz', area: 'Boshqa hudud' },
 };
 
 export const FULFILLMENT_IDS = Object.keys(FULFILLMENTS) as Fulfillment[];

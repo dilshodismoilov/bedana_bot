@@ -26,6 +26,8 @@ export function ProductForm({ id }: { id: number | null }) {
   const [unit, setUnit] = useState<Unit>('piece');
   const [packSize, setPackSize] = useState('');
   const [packPrice, setPackPrice] = useState('');
+  const [discountPrice, setDiscountPrice] = useState(''); // empty: no discount
+  const [packDiscountPrice, setPackDiscountPrice] = useState('');
   const [packUnit, setPackUnit] = useState<PackUnit>('pack');
   // Ways customers can buy it. A switched-off way keeps its fields, and the server keeps them for later.
   const [sellUnit, setSellUnit] = useState(true);
@@ -42,6 +44,8 @@ export function ProductForm({ id }: { id: number | null }) {
     if (!existing) return;
     setName(existing.name);
     setPrice(existing.price === null ? '' : String(existing.price));
+    setDiscountPrice(existing.discountPrice === null ? '' : String(existing.discountPrice));
+    setPackDiscountPrice(existing.pack?.discountPrice ? String(existing.pack.discountPrice) : '');
     setUnit(existing.unit);
     setPackSize(existing.pack ? String(existing.pack.size) : '');
     setPackPrice(existing.pack ? String(existing.pack.price) : '');
@@ -141,6 +145,14 @@ export function ProductForm({ id }: { id: number | null }) {
     </section>
   );
 
+  /** Optional discounted price under a regular one: customers pay it and see the regular price crossed out. */
+  const discountField = (value: string, set: (v: string) => void, key: string) => (
+    <label class={`suffix-field ${invalid.has(key) ? 'invalid' : ''}`}>
+      <input placeholder="Chegirmali narxi" inputMode="numeric" value={value} onInput={digits(set, key)} />
+      <span class="muted">so'm</span>
+    </label>
+  );
+
   async function save() {
     const bad = new Set<string>();
     if (!photos.length) bad.add('image');
@@ -149,6 +161,9 @@ export function ProductForm({ id }: { id: number | null }) {
     if (sellsUnit && !(Number(price) > 0)) bad.add('price');
     if (sellsPack && !(Number(packSize) >= 2)) bad.add('packSize');
     if (sellsPack && !(Number(packPrice) > 0)) bad.add('packPrice');
+    // A discounted price must be below the regular one (the server says the same for a way that is off).
+    if (discountPrice && !(Number(discountPrice) < Number(price))) bad.add('discountPrice');
+    if (packDiscountPrice && !(Number(packDiscountPrice) < Number(packPrice))) bad.add('packDiscountPrice');
     if (bad.size) {
       haptic.error();
       setInvalid(bad);
@@ -167,6 +182,8 @@ export function ProductForm({ id }: { id: number | null }) {
       form.set('unit', unit);
       form.set('packSize', packSize);
       form.set('packPrice', packPrice);
+      form.set('discountPrice', discountPrice);
+      form.set('packDiscountPrice', packDiscountPrice);
       form.set('packUnit', packUnit);
       form.set('sellUnit', sellsUnit ? '1' : '0');
       form.set('sellPack', sellsPack ? '1' : '0');
@@ -261,32 +278,35 @@ export function ProductForm({ id }: { id: number | null }) {
         piece ? 'Donalab' : 'Kilolab',
         sellsUnit,
         piece ? setSellUnit : null,
-        <label class={`suffix-field ${invalid.has('price') ? 'invalid' : ''}`}>
-          <input
-            placeholder="Narxi"
-            inputMode="numeric"
-            value={price}
-            onInput={digits(setPrice, 'price')}
-          />
-          <span class="muted">so'm /</span>
-          <span class="unit-switch" role="radiogroup">
-            {PRODUCT_UNITS.map((u) => (
-              <button
-                key={u}
-                type="button"
-                role="radio"
-                aria-checked={u === unit}
-                class={u === unit ? 'active' : ''}
-                onClick={() => {
-                  setUnit(u);
-                  haptic.tap();
-                }}
-              >
-                {UNIT_LABEL[u]}
-              </button>
-            ))}
-          </span>
-        </label>,
+        <>
+          <label class={`suffix-field ${invalid.has('price') ? 'invalid' : ''}`}>
+            <input
+              placeholder="Narxi"
+              inputMode="numeric"
+              value={price}
+              onInput={digits(setPrice, 'price')}
+            />
+            <span class="muted">so'm /</span>
+            <span class="unit-switch" role="radiogroup">
+              {PRODUCT_UNITS.map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  role="radio"
+                  aria-checked={u === unit}
+                  class={u === unit ? 'active' : ''}
+                  onClick={() => {
+                    setUnit(u);
+                    haptic.tap();
+                  }}
+                >
+                  {UNIT_LABEL[u]}
+                </button>
+              ))}
+            </span>
+          </label>
+          {discountField(discountPrice, setDiscountPrice, 'discountPrice')}
+        </>,
       )}
 
       {piece &&
@@ -320,6 +340,7 @@ export function ProductForm({ id }: { id: number | null }) {
                 ))}
               </span>
             </label>
+            {discountField(packDiscountPrice, setPackDiscountPrice, 'packDiscountPrice')}
           </>,
         )}
 

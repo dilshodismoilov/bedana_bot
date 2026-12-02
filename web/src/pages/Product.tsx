@@ -2,9 +2,9 @@ import { useRef, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import type { Product } from '../../../shared/types.ts';
 import { useApi } from '../api.ts';
-import { cart, cartLines, linesTotal, saleOptions, setQty } from '../cart.ts';
+import { cart, cartLines, discountPercent, linesTotal, saleOptions, setQty } from '../cart.ts';
 import { money } from '../format.ts';
-import { BackButton, MainButton, QtyInput, Status, UnitPrice } from '../ui.tsx';
+import { BackButton, DiscountBadge, MainButton, QtyInput, Status, UnitPrice } from '../ui.tsx';
 
 /** One product: photo gallery, description, quantity. Opened from a catalog card. */
 export function ProductPage({ id }: { id: number }) {
@@ -20,12 +20,12 @@ export function ProductPage({ id }: { id: number }) {
         <Status error={products.error ?? (products.data ? 'Mahsulot topilmadi' : undefined)} />
       ) : (
         <>
-          <Gallery key={product.id} images={product.images} />
+          <Gallery key={product.id} images={product.images} discount={discountPercent(saleOptions(product))} />
           <section class="card product-info">
             <h1>{product.name}</h1>
             {saleOptions(product).map((o) => (
               <div class="product-buy" key={o.key}>
-                <UnitPrice value={o.price} unit={o.unit} packSize={product.pack?.size} />
+                <UnitPrice stacked value={o.price} oldPrice={o.oldPrice} unit={o.unit} packSize={product.pack?.size} />
                 <QtyInput qty={cart.value[o.key] ?? 0} unit={o.unit} onChange={(n) => setQty(o.key, n)} />
               </div>
             ))}
@@ -39,7 +39,7 @@ export function ProductPage({ id }: { id: number }) {
 }
 
 /** Swipeable square photos with dots; tapping a dot scrolls to that photo (for a mouse). */
-function Gallery({ images }: { images: string[] }) {
+function Gallery({ images, discount }: { images: string[]; discount: number }) {
   const track = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   return (
@@ -49,6 +49,7 @@ function Gallery({ images }: { images: string[] }) {
           <img key={src} src={src} alt="" />
         ))}
       </div>
+      <DiscountBadge percent={discount} />
       {images.length > 1 && (
         <div class="gallery-dots">
           {images.map((src, i) => (

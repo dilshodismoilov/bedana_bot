@@ -6,7 +6,7 @@ import { lineTotal, qtyText } from '../../../shared/units.ts';
 import { dateTime, money } from '../format.ts';
 import { LocationPreview } from '../map.tsx';
 import { alert, haptic, startOrderId } from '../tg.ts';
-import { BackButton, StatusBadges, Status } from '../ui.tsx';
+import { BackButton, fulfillmentIcon, Icon, StatusBadges, Status } from '../ui.tsx';
 
 // Switches work the same in both directions with no confirmation: a mistaken tap is undone by tapping again.
 const STATUS_LABEL: Record<OrderStatus, string> = { paid: "To'langan", completed: 'Bajarilgan' };
@@ -102,7 +102,9 @@ export function OrderPage({ id }: { id: number }) {
             </a>
             {option && (
               <div class="row">
-                <span class="choice-icon">{option.icon}</span>
+                <span class="choice-icon">
+                  <Icon name={fulfillmentIcon(o.fulfillment!)} />
+                </span>
                 <div class="row-main">
                   <div>{option.title}</div>
                   {option.note && <div class="muted">{option.note}</div>}

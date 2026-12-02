@@ -1,9 +1,10 @@
 import { Link, useLocation } from 'wouter-preact';
 import type { Me, Product } from '../../../shared/types.ts';
 import { useApi } from '../api.ts';
-import { cart, cartLines, linesTotal, saleOptions, setQty } from '../cart.ts';
+import { cart, cartLines, discountPercent, linesTotal, saleOptions, setQty } from '../cart.ts';
 import { money } from '../format.ts';
-import { Icon, MainButton, QtyInput, Status, UnitPrice } from '../ui.tsx';
+import { query, search } from '../search.ts';
+import { DiscountBadge, Icon, MainButton, QtyInput, Status, UnitPrice } from '../ui.tsx';
 
 export function Catalog() {
   const [, navigate] = useLocation();
@@ -11,23 +12,23 @@ export function Catalog() {
   const me = useApi<Me>('/me');
 
   const lines = cartLines(products.data ?? []);
+  const found = search(products.data ?? [], query.value);
 
   return (
     <div class="page">
-      {(me.data?.ordersCount || me.data?.isAdmin) && (
-        <header class="toolbar">
-          {!!me.data.ordersCount && (
-            <Link href="/orders" class="icon-button" aria-label="Buyurtmalarim">
-              <Icon name="receipt" />
-            </Link>
-          )}
-          {me.data.isAdmin && (
-            <Link href="/admin" class="icon-button" aria-label="Boshqaruv">
-              <Icon name="settings" />
-            </Link>
-          )}
-        </header>
-      )}
+      <header class="toolbar">
+        {!!products.data?.length && <SearchField />}
+        {!!me.data?.ordersCount && (
+          <Link href="/orders" class="icon-button" aria-label="Buyurtmalarim">
+            <Icon name="receipt" />
+          </Link>
+        )}
+        {me.data?.isAdmin && (
+          <Link href="/admin" class="icon-button" aria-label="Boshqaruv">
+            <Icon name="settings" />
+          </Link>
+        )}
+      </header>
 
       {!products.data ? (
         <Status error={products.error} />
@@ -39,9 +40,16 @@ export function Catalog() {
             <div>Tez orada qo'shiladi</div>
           </div>
         </Status>
+      ) : found.length === 0 ? (
+        <Status>
+          <div class="empty">
+            <Icon name="search" />
+            <div class="empty-title">Hech narsa topilmadi</div>
+          </div>
+        </Status>
       ) : (
         <div class="grid">
-          {products.data.map((p) => (
+          {found.map((p) => (
             <ProductCard key={p.id} product={p} />
           ))}
         </div>
@@ -62,21 +70,46 @@ function ProductCard({ product }: { product: Product }) {
     <div class="card product">
       <Link href={`/products/${product.id}`} class="product-link">
         <img src={product.images[0]} alt="" loading="lazy" />
+        <DiscountBadge percent={discountPercent(options)} />
         {inCart && (
           <span class="cart-badge">
             <Icon name="check" />
           </span>
         )}
-        <div class="product-name">{product.name}</div>
       </Link>
-      {options.map((o) => (
-        <div class="product-option" key={o.key}>
-          <div class="product-price">
-            <UnitPrice value={o.price} unit={o.unit} packSize={product.pack?.size} />
+      <div class="product-body">
+        <Link href={`/products/${product.id}`} class="product-name">
+          {product.name}
+        </Link>
+        {options.map((o) => (
+          <div class="product-option" key={o.key}>
+            <UnitPrice stacked value={o.price} oldPrice={o.oldPrice} unit={o.unit} packSize={product.pack?.size} />
+            <QtyInput qty={cart.value[o.key] ?? 0} unit={o.unit} onChange={(n) => setQty(o.key, n)} />
           </div>
-          <QtyInput qty={cart.value[o.key] ?? 0} unit={o.unit} onChange={(n) => setQty(o.key, n)} />
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
+  );
+}
+
+/** Filters the catalog as it is typed; the × empties it. */
+function SearchField() {
+  return (
+    <form
+      class="search"
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        (e.currentTarget.querySelector('input') as HTMLInputElement).blur(); // Enter closes the keyboard
+      }}
+    >
+      <Icon name="search" />
+      <input type="search" enterKeyHint="search" placeholder="Qidirish" aria-label="Qidirish" value={query.value} onInput={(e) => (query.value = e.currentTarget.value)} />
+      {query.value && (
+        <button type="button" aria-label="Tozalash" onClick={() => (query.value = '')}>
+          <Icon name="close" />
+        </button>
+      )}
+    </form>
   );
 }
