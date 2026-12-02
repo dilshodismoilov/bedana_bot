@@ -1,5 +1,5 @@
 // All SQL lives here. Functions return shared types, never raw rows.
-import type { Contact, LatLng, NewOrder, Order, OrderItem, OrderStatus, Pack, Product, Unit } from '../shared/types.ts';
+import type { Contact, LatLng, NewOrder, Order, OrderItem, OrderStatus, Product } from '../shared/types.ts';
 import { lineTotal, normalizeQty, UNIT_LABEL } from '../shared/units.ts';
 import { pickupBranch } from '../shared/delivery.ts';
 import { db, tx } from './db.ts';
@@ -9,9 +9,10 @@ type Row = Record<string, any>;
 const toProduct = (r: Row): Product => ({
   id: r.id,
   name: r.name,
-  price: r.price || null, // stored as 0 when sold only in packs (the column is NOT NULL)
+  price: r.price || null, // stored as 0 when none is set (the column is NOT NULL)
   unit: r.unit,
   pack: r.pack_size ? { size: r.pack_size, price: r.pack_price, unit: r.pack_unit } : null,
+  onSale: { unit: !!r.sell_unit && r.price > 0, pack: !!r.sell_pack && !!r.pack_size && r.unit === 'piece' },
   description: r.description,
   images: (JSON.parse(r.images) as string[]).map((f) => `/uploads/${f}`),
 });
@@ -60,29 +61,38 @@ export function getProductImageFiles(id: number): string[] | null {
   return r ? JSON.parse(r.images) : null;
 }
 
-type ProductInput = { name: string; price: number | null; unit: Unit; pack: Pack | null; description: string; imageFiles: string[] };
+type ProductInput = Omit<Product, 'id' | 'images'> & { imageFiles: string[] };
 
 export function createProduct(p: ProductInput): Product {
   const { lastInsertRowid } = db
-    .prepare('INSERT INTO products (name, price, unit, pack_size, pack_price, pack_unit, description, images, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(p.name, p.price ?? 0, p.unit, p.pack?.size ?? null, p.pack?.price ?? null, p.pack?.unit ?? 'pack', p.description, JSON.stringify(p.imageFiles), new Date().toISOString());
+    .prepare(
+      'INSERT INTO products (name, price, unit, pack_size, pack_price, pack_unit, sell_unit, sell_pack, description, images, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(...productValues(p), new Date().toISOString());
   return getProduct(Number(lastInsertRowid))!;
 }
 
 export function updateProduct(id: number, p: ProductInput): Product {
-  db.prepare('UPDATE products SET name = ?, price = ?, unit = ?, pack_size = ?, pack_price = ?, pack_unit = ?, description = ?, images = ? WHERE id = ?').run(
+  db.prepare(
+    'UPDATE products SET name = ?, price = ?, unit = ?, pack_size = ?, pack_price = ?, pack_unit = ?, sell_unit = ?, sell_pack = ?, description = ?, images = ? WHERE id = ?',
+  ).run(...productValues(p), id);
+  return getProduct(id)!;
+}
+
+/** Column values in the order of INSERT and UPDATE above. */
+const productValues = (p: ProductInput) =>
+  [
     p.name,
     p.price ?? 0,
     p.unit,
     p.pack?.size ?? null,
     p.pack?.price ?? null,
     p.pack?.unit ?? 'pack',
+    p.onSale.unit ? 1 : 0,
+    p.onSale.pack ? 1 : 0,
     p.description,
     JSON.stringify(p.imageFiles),
-    id,
-  );
-  return getProduct(id)!;
-}
+  ] as const;
 
 export function deleteProduct(id: number): void {
   db.prepare('DELETE FROM products WHERE id = ?').run(id);
@@ -95,8 +105,8 @@ export function createOrder(userId: number, input: NewOrder): Order {
     const items = input.items.map(({ productId, qty, pack }) => {
       const p = getProduct(productId);
       if (!p) throw new UserError("Savatdagi mahsulot endi mavjud emas. Savatni yangilang.");
-      if (pack && !p.pack) throw new UserError(`"${p.name}" endi bunday sotilmaydi. Savatni yangilang.`);
-      if (!pack && p.price === null) throw new UserError(`"${p.name}" faqat ${UNIT_LABEL[p.pack!.unit]}da sotiladi. Savatni yangilang.`);
+      if (pack && !p.onSale.pack) throw new UserError(`"${p.name}" endi bunday sotilmaydi. Savatni yangilang.`);
+      if (!pack && !p.onSale.unit) throw new UserError(`"${p.name}" faqat ${UNIT_LABEL[p.pack!.unit]}da sotiladi. Savatni yangilang.`);
       const unit = pack ? p.pack!.unit : p.unit;
       // Checked against the product's current unit, so 1.5 is rejected for a product sold by the piece.
       const n = normalizeQty(qty, unit);

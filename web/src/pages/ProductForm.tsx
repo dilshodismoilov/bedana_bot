@@ -24,9 +24,12 @@ export function ProductForm({ id }: { id: number | null }) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [unit, setUnit] = useState<Unit>('piece');
-  const [packSize, setPackSize] = useState(''); // both pack fields empty: no pack
+  const [packSize, setPackSize] = useState('');
   const [packPrice, setPackPrice] = useState('');
   const [packUnit, setPackUnit] = useState<PackUnit>('pack');
+  // Ways customers can buy it. A switched-off way keeps its fields, and the server keeps them for later.
+  const [sellUnit, setSellUnit] = useState(true);
+  const [sellPack, setSellPack] = useState(false);
   const [description, setDescription] = useState('');
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [selected, setSelected] = useState(0);
@@ -43,6 +46,8 @@ export function ProductForm({ id }: { id: number | null }) {
     setPackSize(existing.pack ? String(existing.pack.size) : '');
     setPackPrice(existing.pack ? String(existing.pack.price) : '');
     setPackUnit(existing.pack?.unit ?? 'pack');
+    setSellUnit(existing.onSale.unit);
+    setSellPack(existing.onSale.pack);
     setDescription(existing.description);
     setPhotos(existing.images.map((src) => ({ src, upload: null, edited: false })));
   }, [existing?.id]);
@@ -108,14 +113,42 @@ export function ProductForm({ id }: { id: number | null }) {
     haptic.tap();
   }
 
+  // A kg product is always sold per kg and has no pack.
+  const piece = unit === 'piece';
+  const sellsUnit = !piece || sellUnit;
+  const sellsPack = piece && sellPack;
+
+  /** A way to buy: its switch, then its fields while it is on. */
+  const saleOption = (label: string, on: boolean, set: ((on: boolean) => void) | null, fields: preact.ComponentChildren) => (
+    <section class={`card fields sale-option ${on ? '' : 'off'} ${invalid.has('sale') ? 'invalid' : ''}`}>
+      <label class="sale-option-head switch-row">
+        <span class="row-main">{label}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          class="switch"
+          aria-label={label}
+          checked={on}
+          disabled={!set}
+          onChange={(e) => {
+            set?.(e.currentTarget.checked);
+            markValid('sale');
+            haptic.tap();
+          }}
+        />
+      </label>
+      {on && fields}
+    </section>
+  );
+
   async function save() {
     const bad = new Set<string>();
     if (!photos.length) bad.add('image');
     if (!name.trim()) bad.add('name');
-    const hasPack = unit === 'piece' && (packSize || packPrice);
-    if (!(Number(price) > 0) && !(hasPack && !price)) bad.add('price'); // empty with a pack: sold only in packs
-    if (hasPack && !(Number(packSize) >= 2)) bad.add('packSize');
-    if (hasPack && !(Number(packPrice) > 0)) bad.add('packPrice');
+    if (!sellsUnit && !sellsPack) bad.add('sale');
+    if (sellsUnit && !(Number(price) > 0)) bad.add('price');
+    if (sellsPack && !(Number(packSize) >= 2)) bad.add('packSize');
+    if (sellsPack && !(Number(packPrice) > 0)) bad.add('packPrice');
     if (bad.size) {
       haptic.error();
       setInvalid(bad);
@@ -132,9 +165,11 @@ export function ProductForm({ id }: { id: number | null }) {
       form.set('name', name.trim());
       form.set('price', price);
       form.set('unit', unit);
-      form.set('packSize', hasPack ? packSize : '');
-      form.set('packPrice', hasPack ? packPrice : '');
+      form.set('packSize', packSize);
+      form.set('packPrice', packPrice);
       form.set('packUnit', packUnit);
+      form.set('sellUnit', sellsUnit ? '1' : '0');
+      form.set('sellPack', sellsPack ? '1' : '0');
       form.set('description', description.trim());
       for (const p of list) form.append('images', p.upload ? new File([p.upload], 'image.jpg', { type: 'image/jpeg' }) : p.src);
 
@@ -220,6 +255,12 @@ export function ProductForm({ id }: { id: number | null }) {
             markValid('name');
           }}
         />
+      </section>
+
+      {saleOption(
+        piece ? 'Donalab' : 'Kilolab',
+        sellsUnit,
+        piece ? setSellUnit : null,
         <label class={`suffix-field ${invalid.has('price') ? 'invalid' : ''}`}>
           <input
             placeholder="Narxi"
@@ -245,8 +286,14 @@ export function ProductForm({ id }: { id: number | null }) {
               </button>
             ))}
           </span>
-        </label>
-        {unit === 'piece' && (
+        </label>,
+      )}
+
+      {piece &&
+        saleOption(
+          `${capitalLabel(packUnit)}lab`,
+          sellsPack,
+          setSellPack,
           <>
             <label class={`suffix-field ${invalid.has('packSize') ? 'invalid' : ''}`}>
               <input placeholder={`${capitalLabel(packUnit)}da`} inputMode="numeric" value={packSize} onInput={digits(setPackSize, 'packSize')} />
@@ -273,8 +320,10 @@ export function ProductForm({ id }: { id: number | null }) {
                 ))}
               </span>
             </label>
-          </>
+          </>,
         )}
+
+      <section class="card fields">
         <AutoTextarea placeholder="Tavsif" maxLength={2000} value={description} onInput={setDescription} />
       </section>
 

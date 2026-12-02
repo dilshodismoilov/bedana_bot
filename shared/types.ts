@@ -15,9 +15,11 @@ export type Pack = { size: number; price: number; unit: PackUnit }; // pieces pe
 export type Product = {
   id: number;
   name: string;
-  price: number | null; // per unit; null when the product is sold only in packs
+  price: number | null; // per unit; null when none is set
   unit: Unit;
   pack: Pack | null; // a pack of pieces sold at its own price; null when the product has none
+  /** Which of the two ways customers can buy (at least one). A way switched off keeps its price for later. */
+  onSale: { unit: boolean; pack: boolean };
   description: string; // may be empty
   images: string[]; // URL paths, e.g. /uploads/abc.jpg; at least one, the first is the cover
 };

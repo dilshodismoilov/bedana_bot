@@ -58,7 +58,7 @@ test('product CRUD, order with server-side pricing, paid toggle', async () => {
   const updated = await call('PUT', `/products/${created.body.id}`, productForm('Bedana tuxumi', 1600, created.body.images));
   assert.equal(updated.body.price, 1600);
   assert.deepEqual(updated.body.images, created.body.images);
-  assert.deepEqual(Object.keys(created.body).sort(), ['description', 'id', 'images', 'name', 'pack', 'price', 'unit'], 'no internal fields leak');
+  assert.deepEqual(Object.keys(created.body).sort(), ['description', 'id', 'images', 'name', 'onSale', 'pack', 'price', 'unit'], 'no internal fields leak');
 
   const order = await call('POST', '/orders', {
     name: 'Ali',
@@ -157,6 +157,35 @@ test('packs: own price, whole packs only, only for products sold by the piece', 
   const noPack = await call('PUT', `/products/${quail.body.id}`, productForm("Bedana go'shti", 7_000, quail.body.images));
   assert.equal(noPack.body.pack, null);
   assert.equal((await call('GET', `/orders/${order.body.id}`)).body.items[0].unit, 'pack');
+});
+
+test('the admin switches each way to buy on or off; a switched-off way keeps its price', async () => {
+  const form = (sellUnit: string, sellPack: string, price = '1500', pack = ['30', '40000']) => {
+    const f = productForm('Tuxum', 0, ['new'], '', 'piece', pack);
+    f.set('price', price);
+    f.set('sellUnit', sellUnit);
+    f.set('sellPack', sellPack);
+    return f;
+  };
+  const place = (pack: boolean) =>
+    call('POST', '/orders', { name: 'Ali', phone: '+998901234567', fulfillment: 'delivery_tashkent', items: [{ productId: eggs.body.id, qty: 1, pack }] });
+
+  const eggs = await call('POST', '/products', form('1', '0'));
+  assert.deepEqual([eggs.body.price, eggs.body.pack?.price, eggs.body.onSale], [1500, 40_000, { unit: true, pack: false }]);
+  assert.equal((await place(true)).status, 400, 'pack switched off');
+  assert.equal((await place(false)).status, 201);
+
+  const packOnly = await call('PUT', `/products/${eggs.body.id}`, form('0', '1', '1500', ['30', '40000']));
+  assert.deepEqual([packOnly.body.price, packOnly.body.onSale], [1500, { unit: false, pack: true }], 'the piece price is kept');
+  assert.equal((await place(false)).status, 400, 'pieces switched off');
+  assert.equal((await place(true)).body.total, 40_000);
+
+  // A switched-off way may be left empty or half-filled; a switched-on one must be complete; one must be on.
+  assert.equal((await call('PUT', `/products/${eggs.body.id}`, form('1', '0', '1500', ['30', '']))).body.pack, null);
+  assert.equal((await call('PUT', `/products/${eggs.body.id}`, form('0', '1', '', ['30', '']))).status, 400);
+  assert.equal((await call('PUT', `/products/${eggs.body.id}`, form('0', '0'))).status, 400);
+  const kg = await call('PUT', `/products/${eggs.body.id}`, (() => { const f = form('0', '1'); f.set('unit', 'kg'); return f; })());
+  assert.deepEqual([kg.body.pack, kg.body.onSale], [null, { unit: true, pack: false }], 'a kg product is always sold per kg');
 });
 
 test('a pack can be called korobka: same rules, its own word in orders and messages', async () => {

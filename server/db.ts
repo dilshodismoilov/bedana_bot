@@ -77,6 +77,11 @@ const migrations = [
     lng        REAL    NOT NULL,
     updated_at TEXT    NOT NULL
   );`,
+  // Which ways customers can buy a product: per unit, per pack. A way switched off keeps its price.
+  // Products saved without a price per piece (stored as 0) were sold only in packs.
+  `ALTER TABLE products ADD COLUMN sell_unit INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE products ADD COLUMN sell_pack INTEGER NOT NULL DEFAULT 1;
+  UPDATE products SET sell_unit = 0 WHERE price = 0;`,
 ];
 
 const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };

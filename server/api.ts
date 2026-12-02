@@ -173,9 +173,8 @@ const fail = (message: string): never => {
   throw new store.UserError(message);
 };
 
-/** Optional pack: both number fields empty means none. Called pachka unless korobka is chosen. */
-function pack(size: unknown, price: unknown, packUnit: unknown): Pack | null {
-  if (!size && !price) return null;
+/** A pack: pieces in it and its price. Called pachka unless korobka is chosen. */
+function pack(size: unknown, price: unknown, packUnit: unknown): Pack {
   const unit = isPackUnit(packUnit) ? packUnit : 'pack';
   return {
     size: int(size, 2, MAX_QTY, `${capitalLabel(unit)}dagi sonini kiriting`),
@@ -183,6 +182,18 @@ function pack(size: unknown, price: unknown, packUnit: unknown): Pack | null {
     unit,
   };
 }
+
+/** The fields of a way to buy that is switched off: kept for later when valid, dropped otherwise, so they never block saving. */
+function ifValid<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+}
+
+/** A form switch: '1' on, '0' off. Missing (older clients): `fallback`. */
+const flag = (value: unknown, fallback: boolean) => (value === undefined ? fallback : value === '1');
 
 function quantity(value: unknown): number {
   if (typeof value !== 'number' || !(value > 0 && value <= MAX_QTY)) throw new store.UserError("Miqdor noto'g'ri");
@@ -194,13 +205,20 @@ function productFields(body: Record<string, unknown>) {
   const description = typeof body.description === 'string' ? body.description.replace(/\r\n?/g, '\n').trim() : '';
   if (description.length > 2000) throw new store.UserError('Tavsif juda uzun');
   const unit = isUnit(body.unit) ? body.unit : fail("O'lchov birligini tanlang");
-  const packed = unit === 'piece' ? pack(body.packSize, body.packPrice, body.packUnit) : null;
+  // A kg product is always sold per kg and has no pack. Without the switches, a filled-in price or pack is on sale.
+  const onSale = {
+    unit: unit === 'kg' || flag(body.sellUnit, !!body.price),
+    pack: unit === 'piece' && flag(body.sellPack, !!(body.packSize || body.packPrice)),
+  };
+  if (!onSale.unit && !onSale.pack) fail('Qanday sotilishini tanlang');
+  const readPrice = () => int(body.price, 1, 1_000_000_000, 'Narxni kiriting');
+  const readPack = () => pack(body.packSize, body.packPrice, body.packUnit);
   return {
     name: text(body.name, 100, 'Nomini kiriting'),
-    // No price per piece means the product is sold only in packs.
-    price: packed && !body.price ? null : int(body.price, 1, 1_000_000_000, 'Narxni kiriting'),
+    price: onSale.unit ? readPrice() : ifValid(readPrice),
     unit,
-    pack: packed,
+    pack: unit !== 'piece' ? null : onSale.pack ? readPack() : ifValid(readPack),
+    onSale,
     description,
   };
 }

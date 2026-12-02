@@ -378,7 +378,8 @@ h1 {
 
 /* Outlined instead of red text, so the options stay readable while the choice is missing. */
 .choices.invalid,
-.location-request.invalid {
+.location-request.invalid,
+.sale-option.invalid {
   color: inherit;
   outline: 2px solid var(--danger);
 }
@@ -623,6 +624,18 @@ h1 {
 .unit-switch button.active {
   background: var(--accent);
   color: var(--accent-text);
+}
+
+/* A way to buy in the product form: its name and switch, then its fields while on. Switched off, only the dimmed name stays. */
+.sale-option-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+}
+
+.sale-option.off .row-main {
+  color: var(--hint);
 }
 
 /* Product photo: a square frame showing exactly what the catalog card shows. */

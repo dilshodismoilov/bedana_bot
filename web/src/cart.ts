@@ -16,8 +16,8 @@ effect(() => write('draft', draft.value));
 export type SaleOption = { key: string; unit: SaleUnit; price: number; pack: boolean };
 
 export const saleOptions = (p: Product): SaleOption[] => [
-  ...(p.price !== null ? [{ key: String(p.id), unit: p.unit, price: p.price, pack: false }] : []),
-  ...(p.pack ? [{ key: `${p.id}:pack`, unit: p.pack.unit, price: p.pack.price, pack: true }] : []),
+  ...(p.onSale.unit && p.price !== null ? [{ key: String(p.id), unit: p.unit, price: p.price, pack: false }] : []),
+  ...(p.onSale.pack && p.pack ? [{ key: `${p.id}:pack`, unit: p.pack.unit, price: p.pack.price, pack: true }] : []),
 ];
 
 export function setQty(key: string, qty: number) {
