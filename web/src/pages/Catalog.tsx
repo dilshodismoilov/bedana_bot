@@ -56,13 +56,20 @@ export function Catalog() {
 }
 
 function ProductCard({ product }: { product: Product }) {
+  const options = saleOptions(product);
+  const inCart = options.some((o) => cart.value[o.key]);
   return (
     <div class="card product">
       <Link href={`/products/${product.id}`} class="product-link">
         <img src={product.images[0]} alt="" loading="lazy" />
+        {inCart && (
+          <span class="cart-badge">
+            <Icon name="check" />
+          </span>
+        )}
         <div class="product-name">{product.name}</div>
       </Link>
-      {saleOptions(product).map((o) => (
+      {options.map((o) => (
         <div class="product-option" key={o.key}>
           <div class="product-price">
             <UnitPrice value={o.price} unit={o.unit} packSize={product.pack?.size} />

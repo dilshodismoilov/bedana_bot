@@ -184,6 +184,41 @@ h1 {
   font-weight: 600;
 }
 
+/* In the cart: the quantity box fills with the accent color and a check sits on the photo. */
+.product .qty.in-cart {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.product .qty.in-cart input {
+  color: var(--accent-text);
+}
+
+.product-link {
+  position: relative;
+}
+
+.cart-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 0 0 2px #fff, 0 1px 6px rgba(0, 0, 0, 0.3); /* a white ring keeps it visible on busy photos */
+}
+
+.cart-badge .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 3;
+}
+
 /* A second way to buy (by the pack) under the first one. */
 .product-option + .product-option {
   margin-top: 12px;
