@@ -296,8 +296,13 @@ h1 {
 }
 
 .product-buy .qty {
+  flex: none;
   width: 130px;
   font-size: 16px;
+}
+
+.product-buy .qty.in-cart {
+  width: 150px; /* room for the × */
 }
 
 .product-description {
@@ -333,7 +338,7 @@ h1 {
 }
 
 .row .qty {
-  width: 120px;
+  width: 140px; /* in the cart, so with the × */
   flex: none;
 }
 
@@ -351,7 +356,25 @@ h1 {
 
 .qty span {
   flex: 2;
+  padding-right: 8px;
   font-size: 14px;
+  white-space: nowrap;
+}
+
+/* × at the start of a box in the cart: removes the item in one tap. */
+.qty-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 100%;
+  margin-right: -6px; /* the box's gap is enough on this side */
+  color: inherit;
+}
+
+.qty-remove .icon {
+  width: 18px;
+  height: 18px;
 }
 
 /* In the cart: the number takes the accent color. */

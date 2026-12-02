@@ -6,7 +6,7 @@ import { useLocation } from 'wouter-preact';
 import type { Order, SaleUnit } from '../../shared/types.ts';
 import { MAX_QTY, perText, QTY_DECIMALS, UNIT_LABEL } from '../../shared/units.ts';
 import { money } from './format.ts';
-import { inTelegram, repaintMainButton, tg } from './tg.ts';
+import { haptic, inTelegram, repaintMainButton, tg } from './tg.ts';
 
 type MainButtonProps = { text: string; onClick: () => void; loading?: boolean; disabled?: boolean };
 
@@ -106,7 +106,7 @@ function cleanQty(typed: string, unit: SaleUnit): string {
 /**
  * Quantity field: the cart follows the number as it is typed, no button to press.
  * An emptied field removes the item when the field loses focus, so a cart row doesn't vanish
- * while a new number is being typed.
+ * while a new number is being typed. While in the cart, an × at the start removes it in one tap.
  */
 export function QtyInput({ qty, unit, onChange }: { qty: number; unit: SaleUnit; onChange: (qty: number) => void }) {
   const [value, setValue] = useState(qtyValue(qty));
@@ -124,9 +124,23 @@ export function QtyInput({ qty, unit, onChange }: { qty: number; unit: SaleUnit;
       class={`qty ${qty ? 'in-cart' : ''}`}
       onSubmit={(e) => {
         e.preventDefault();
-        (e.currentTarget.elements[0] as HTMLInputElement).blur(); // Enter closes the keyboard
+        (e.currentTarget.querySelector('input') as HTMLInputElement).blur(); // Enter closes the keyboard
       }}
     >
+      {qty > 0 && (
+        <button
+          type="button"
+          class="qty-remove"
+          aria-label="Olib tashlash"
+          onClick={() => {
+            setValue('');
+            onChange(0);
+            haptic.tap();
+          }}
+        >
+          <Icon name="close" />
+        </button>
+      )}
       <input
         inputMode={QTY_DECIMALS[unit] ? 'decimal' : 'numeric'}
         enterKeyHint="done"
@@ -196,6 +210,7 @@ const paths = {
   chevron: 'M9 6l6 6-6 6',
   plus: 'M12 5v14M5 12h14',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  close: 'M7 7l10 10M17 7L7 17',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
 };
 
